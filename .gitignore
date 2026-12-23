@@ -1,0 +1,13 @@
+/bin/
+/dist/
+/obj/
+/.vs/
+*.suo
+*.user
+*.pdb
+*.exe
+*.log
+.env
+.env.*
+Thumbs.db
+Desktop.ini
