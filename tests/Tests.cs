@@ -18,12 +18,13 @@ namespace KeyboardCleaner
 
         private sealed class SimulatedKeyboard : IKeyboardSource
         {
-            internal volatile Func<int, int, bool> Filter;
+            internal volatile KeyboardFilter Filter;
             internal volatile bool Disposed;
+            internal bool Held;
             internal int Cycles;
             public bool IsInputDesktop() { return true; }
-            public bool HasHeldKey() { return false; }
-            public void Install(Func<int, int, bool> filter) { Filter = filter; }
+            public bool HasHeldKey() { return Held; }
+            public void Install(KeyboardFilter filter) { Filter = filter; }
             public void PumpOnce() { Interlocked.Increment(ref Cycles); Thread.Sleep(2); }
             public void Dispose() { Disposed = true; }
             internal bool Blocked { get { return Filter != null && Filter(0, 0x100); } }
@@ -56,6 +57,7 @@ namespace KeyboardCleaner
                 Point origin = form.PointToScreen(Point.Empty);
                 foreach (Control control in form.Controls)
                 {
+                    if (control.Name == "Pause" && !control.Enabled) continue;
                     var bounds = control.Bounds;
                     bounds.Offset(origin.X - form.Left, origin.Y - form.Top);
                     control.DrawToBitmap(image, bounds);
@@ -116,6 +118,42 @@ namespace KeyboardCleaner
             Require(!keyboard.Blocked && keyboard.Disposed, "form disposal must release keyboard");
         }
 
+        private static void TestDurationAndShortcut()
+        {
+            var keyboard = new SimulatedKeyboard();
+            using (var form = new MainForm(() => 10000L, () => keyboard))
+            {
+                var action = (CleanButton)form.Controls[3];
+                var custom = (TextBox)form.Controls["CustomSeconds"];
+                foreach (var bad in new[] { "", " ", "5.5", "-7", "+10", "four", "0", "4", "301", "999999999999" })
+                {
+                    custom.Text = bad;
+                    Require(!action.Enabled, "invalid custom seconds must disable the button");
+                    LeftClick(action);
+                    Require(!action.StopAction && keyboard.Filter == null, "invalid seconds must never start");
+                }
+                Snapshot(form, "invalid-duration");
+                Raise(form.Controls[0], "OnClick", EventArgs.Empty);
+                Require(action.Enabled, "preset must recover from invalid input");
+                foreach (var valid in new[] { "5", " 17 ", "30", "300", "137" })
+                {
+                    custom.Text = valid;
+                    Require(action.Enabled && !((CleanButton)form.Controls[0]).Selected, "valid custom seconds");
+                }
+                LeftClick(action);
+                Require(SpinWait.SpinUntil(() => keyboard.Blocked, 2000), "start custom duration");
+                form.UpdateSession();
+                Require(!custom.Enabled && form.Text.Contains("02:17"), "custom duration displayed and locked");
+                Snapshot(form, "custom");
+                Require(keyboard.Filter(0, 0x100, 0xA3) && keyboard.Filter(0, 0x104, 0xA4) &&
+                        keyboard.Filter(0, 0x104, 0x1B), "shortcut consumed");
+                Require(!keyboard.Blocked, "shortcut releases even before the next UI tick");
+                form.UpdateSession();
+                Require(custom.Enabled && !action.StopAction && form.AccessibleDescription.Contains("Ctrl + Alt + Esc"),
+                        "shortcut status and controls restored");
+            }
+        }
+
         private static void TestNativeWait()
         {
             bool desktop = false;
@@ -141,6 +179,62 @@ namespace KeyboardCleaner
             Console.WriteLine("PASS native clock, message wait and desktop query (input desktop: {0})", desktop);
         }
 
+        private static void TestTemporaryUnlock()
+        {
+            long now = 50000;
+            var keyboard = new SimulatedKeyboard();
+            using (var form = new MainForm(() => Interlocked.Read(ref now), () => keyboard))
+            {
+                var action = (CleanButton)form.Controls[3];
+                var pause = (CleanButton)form.Controls["Pause"];
+                var custom = (TextBox)form.Controls["CustomSeconds"];
+                custom.Text = "75";
+                LeftClick(action);
+                Require(SpinWait.SpinUntil(() => keyboard.Blocked, 2000), "start before temporary unlock");
+                form.UpdateSession();
+                Require(pause.Enabled, "enable pause after successful preflight");
+                LeftClick(pause);
+                Require(!keyboard.Blocked && !custom.Enabled && form.Text.Contains("临时解锁"), "pause immediately");
+                Require(SpinWait.SpinUntil(() => keyboard.Disposed, 2000), "remove hook on pause");
+                var retired = keyboard;
+                keyboard = new SimulatedKeyboard();
+                LeftClick(pause);
+                Require(keyboard.Filter == null && form.Text.Contains("临时解锁"), "ignore second tap");
+                Interlocked.Add(ref now, 12000);
+                form.UpdateSession();
+                Snapshot(form, "paused");
+                Raise(pause, "OnClick", EventArgs.Empty);
+                Require(keyboard.Filter == null && form.Text.Contains("01:03"), "no keyboard resume or timer reset");
+                LeftClick(pause);
+                Require(SpinWait.SpinUntil(() => keyboard.Blocked, 2000), "mouse-only resume");
+                form.UpdateSession();
+                Require(!retired.Blocked && form.Text.Contains("01:03"), "original deadline and independent worker");
+                Interlocked.Add(ref now, 63000);
+                form.UpdateSession();
+                Require(!keyboard.Blocked && !action.StopAction, "deadline preserved after resume");
+                Require(SpinWait.SpinUntil(() => keyboard.Disposed, 2000), "resumed worker cleanup");
+
+                foreach (bool expire in new[] { true, false })
+                {
+                    Interlocked.Add(ref now, 12000);
+                    keyboard = new SimulatedKeyboard();
+                    LeftClick(action);
+                    Require(SpinWait.SpinUntil(() => keyboard.Blocked, 2000), "restart before pause");
+                    form.UpdateSession();
+                    LeftClick(pause);
+                    Require(SpinWait.SpinUntil(() => keyboard.Disposed, 2000), "paused worker cleanup");
+                    keyboard = new SimulatedKeyboard { Held = true };
+                    Interlocked.Add(ref now, expire ? 75000 : 12000);
+                    LeftClick(pause);
+                    if (!expire)
+                        Require(SpinWait.SpinUntil(() => keyboard.Disposed, 2000), "resume preflight");
+                    form.UpdateSession();
+                    Require(keyboard.Filter == null && !action.StopAction && !pause.Enabled,
+                            "resume refused if deadline reached or a key is held");
+                }
+            }
+        }
+
         private static void TestRealTimeWatchdog()
         {
             var keyboard = new SimulatedKeyboard();
@@ -164,6 +258,7 @@ namespace KeyboardCleaner
             {
                 Require(typeof(WindowsKeyboard).GetMethod("SetWindowsHookExW",
                     BindingFlags.NonPublic | BindingFlags.Static) == null, "native hook installer present");
+                ExitShortcutTests.Run();
                 SessionTests.Run();
                 TestNativeWait();
                 TestRealTimeWatchdog();
@@ -171,6 +266,10 @@ namespace KeyboardCleaner
                 Application.SetCompatibleTextRenderingDefault(false);
                 TestWindow();
                 Console.WriteLine("PASS hidden window, duration, mouse exit, double click, timeout and disposal");
+                TestDurationAndShortcut();
+                Console.WriteLine("PASS invalid input, duration bounds, presets and shortcut UI");
+                TestTemporaryUnlock();
+                Console.WriteLine("PASS pause, deliberate resume, preflight, double-tap protection and fixed deadline");
                 return 0;
             }
             catch (Exception ex)

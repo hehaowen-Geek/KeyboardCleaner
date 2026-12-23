@@ -70,18 +70,37 @@ namespace KeyboardCleaner
             Label(g, "鼠标可用", 413, 39, 14, Muted);
         }
 
-        internal static void Caption(Graphics g, bool idle)
+        internal static Color DurationColor(bool selected, bool invalid)
+        {
+            return invalid ? Color.FromArgb(255, 243, 236) : selected ?
+                Color.FromArgb(237, 240, 255) : Color.FromArgb(245, 247, 252);
+        }
+
+        internal static void Caption(Graphics g, bool idle, bool custom, bool invalid)
         {
             Label(g, idle ? "清洁时长" : "本次时长", 26, 282, 16, Ink, true);
+            var range = CleaningSession.MinSeconds + "–" + CleaningSession.MaxSeconds + " 秒";
+            if (invalid)
+                Label(g, "请输入整数秒数（" + range + "）", 278, 282, 14, Amber);
+            else if (idle)
+                Label(g, "自定义 " + range, 363, 282, 14, Muted);
+            else
+                Label(g, "到时自动恢复", 386, 282, 14, Muted);
+            using (var field = Rounded(327, 309, 142, 40, 10))
+            using (var bg = new SolidBrush(DurationColor(custom, invalid)))
+            using (var edge = new Pen(invalid ? Amber : custom ? Accent : Color.FromArgb(212, 218, 232), custom ? 1.7f : 1f))
+            {
+                g.FillPath(bg, field);
+                g.DrawPath(edge, field);
+            }
+            Label(g, "自定义", 338, 329, 13, custom ? Accent : Muted);
+            Label(g, "秒", 443, 329, 13, Muted);
             using (var p = new Pen(Muted, 1.4f))
             {
-                g.DrawEllipse(p, 365, 276, 13, 13);
-                g.DrawLines(p, new[] { new Point(371, 278), new Point(371, 283), new Point(374, 284) });
                 g.DrawEllipse(p, 94, 448, 14, 14);
                 g.DrawLine(p, 101, 451, 101, 456);
                 g.DrawLine(p, 101, 458, 101, 459);
             }
-            Label(g, "到时自动恢复", 386, 282, 14, Muted);
             Label(g, "请避开电源键、Fn 组合键和 Ctrl + Alt + Del。", 116, 455, 14, Muted);
         }
 
@@ -95,12 +114,13 @@ namespace KeyboardCleaner
                 g.FillPath(brush, p);
         }
 
-        internal static void Countdown(Graphics g, string time, int remaining, int seconds)
+        internal static void Countdown(Graphics g, string time, int remaining, int seconds, bool paused)
         {
-            bool urgent = remaining <= 10;
-            Color color = urgent ? Amber : Accent;
+            bool urgent = !paused && remaining <= Math.Min(10, seconds / 3);
+            Color color = paused ? Color.FromArgb(9, 121, 89) : urgent ? Amber : Accent;
             Panel(g, urgent);
-            Label(g, urgent ? "即将恢复，请停止擦拭" : "距离自动恢复", 248, 126, 15, color, true, true);
+            Label(g, paused ? "本次剩余时间" : urgent ? "即将恢复，请停止擦拭" : "距离自动恢复",
+                  248, 126, 15, color, true, true);
             Label(g, time, 248, 174, 62, urgent ? Amber : Ink, true, true, "Segoe UI");
             Fill(g, Color.FromArgb(32, color), 72, 222, 352, 7, 3.5f);
             float width = Math.Max(7, 352f * remaining / seconds);
@@ -172,6 +192,7 @@ namespace KeyboardCleaner
                 hot ? Color.FromArgb(246, 247, 255) : Color.White;
             Color stroke = primary ? fill : picked || hot ? Accent : Color.FromArgb(212, 218, 232);
             Color text = primary ? Color.White : picked ? Accent : button.Enabled ? Ink : Muted;
+            if (primary && !button.Enabled) stroke = fill = Color.FromArgb(154, 163, 192);
             using (var path = Rounded(1, 1, w - 2, h - 2, primary ? 12 : 10))
             using (var brush = new SolidBrush(fill))
             using (var pen = new Pen(stroke, picked ? 1.7f : 1f))

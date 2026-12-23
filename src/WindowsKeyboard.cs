@@ -84,15 +84,24 @@ namespace KeyboardCleaner
             return false;
         }
 
-        public void Install(Func<int, int, bool> shouldBlock)
+        internal static bool FilterEvent(KeyboardFilter filter, int code, IntPtr message, IntPtr data)
+        {
+            if (code != 0) return false;
+            // vkCode is the first DWORD of KBDLLHOOKSTRUCT. No text conversion.
+            int key = -1;
+            try { if (data != IntPtr.Zero) key = Marshal.ReadInt32(data); }
+            catch (Exception) { /* The session will fail open on a missing key. */ }
+            return filter(code, unchecked((int)message.ToInt64()), key);
+        }
+
+        public void Install(KeyboardFilter shouldBlock)
         {
 #if SAFE_TESTS
             throw new InvalidOperationException("The test build cannot install a keyboard hook.");
 #else
             callback = delegate(int code, IntPtr message, IntPtr data)
             {
-                if (code == 0 && shouldBlock(code, unchecked((int)message.ToInt64())))
-                    return new IntPtr(1);
+                if (FilterEvent(shouldBlock, code, message, data)) return new IntPtr(1);
                 return CallNextHookEx(IntPtr.Zero, code, message, data);
             };
             IntPtr module = GetModuleHandle(null);

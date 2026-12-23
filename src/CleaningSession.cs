@@ -5,15 +5,17 @@ namespace KeyboardCleaner
 {
     internal enum Mode
     {
-        Ready, Starting, Active, Stopped, Expired, Interrupted, Unresponsive, KeyHeld, Failed
+        Ready, Starting, Active, Paused, Stopped, Shortcut, Expired, Interrupted, Unresponsive, KeyHeld, Failed
     }
+
+    internal delegate bool KeyboardFilter(int code, int message, int virtualKey = 0);
 
     // All methods, including Dispose, are called on the hook's own thread.
     internal interface IKeyboardSource : IDisposable
     {
         bool IsInputDesktop();
         bool HasHeldKey();
-        void Install(Func<int, int, bool> shouldBlock);
+        void Install(KeyboardFilter shouldBlock);
         void PumpOnce();
     }
 
@@ -21,12 +23,15 @@ namespace KeyboardCleaner
     // even by a late callback, a delayed installation or a resumed UI timer.
     internal sealed class CleaningSession
     {
+        internal const int MinSeconds = 5;
+        internal const int MaxSeconds = 300;
         internal const int MaxSilenceMs = 3000;
         // On current Windows a stalled low-level hook can be silently removed
         // after at most 1000 ms. End early on a slow message pump.
         internal const int MaxPumpGapMs = 750;
         private readonly Func<long> clock;
         private readonly Func<IKeyboardSource> createSource;
+        private readonly ExitShortcut shortcut = new ExitShortcut();
         private readonly Thread worker;
         private readonly long started;
         private long uiPulse, workerPulse;
@@ -38,14 +43,15 @@ namespace KeyboardCleaner
         internal int ErrorCode { get { return Volatile.Read(ref errorCode); } }
         internal bool Running { get { return IsRunning(State); } }
 
-        internal CleaningSession(int seconds, Func<long> clock, Func<IKeyboardSource> createSource)
+        internal CleaningSession(int seconds, Func<long> clock, Func<IKeyboardSource> createSource,
+                                 long? previousDeadline = null)
         {
-            if (seconds != 30 && seconds != 60 && seconds != 120)
+            if (seconds < MinSeconds || seconds > MaxSeconds)
                 throw new ArgumentOutOfRangeException("seconds");
             this.clock = clock;
             this.createSource = createSource;
             started = uiPulse = workerPulse = clock();
-            Deadline = checked(started + seconds * 1000);
+            Deadline = Math.Min(checked(started + seconds * 1000), previousDeadline ?? long.MaxValue);
             worker = new Thread(Run) { IsBackground = true, Name = "Keyboard cleaner" };
         }
 
@@ -98,14 +104,25 @@ namespace KeyboardCleaner
             return now;
         }
 
-        private bool ShouldBlock(int code, int message)
+        private bool ShouldBlock(int code, int message, int virtualKey)
         {
-            // HC_ACTION only. Never inspect the key code, text or device data.
+            // Only the installing thread uses the per-session shortcut state.
             if (code != 0 || (message != 0x100 && message != 0x101 &&
                               message != 0x104 && message != 0x105)) return false;
             try
             {
-                return State == Mode.Active && Check(clock()) && State == Mode.Active;
+                if (State != Mode.Active || !Check(clock())) return false;
+                if (virtualKey < 0)
+                {
+                    Stop(Mode.Failed);
+                    return false;
+                }
+                if (shortcut.Process(message, virtualKey))
+                {
+                    Stop(Mode.Shortcut);
+                    return true; // Consume the final Esc before returning control.
+                }
+                return State == Mode.Active;
             }
             catch (Exception)
             {

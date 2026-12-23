@@ -7,7 +7,7 @@
 [![发布附件下载量](https://img.shields.io/github/downloads/hehaowen-Geek/KeyboardCleaner/total)](https://github.com/hehaowen-Geek/KeyboardCleaner/releases)
 [![许可证](https://img.shields.io/github/license/hehaowen-Geek/KeyboardCleaner)](LICENSE)
 
-擦拭笔记本键盘时，临时屏蔽普通按键。鼠标和触控板仍可用，随时可以点按钮恢复输入，最长 2 分钟自动恢复。
+擦拭笔记本键盘时，临时屏蔽普通按键。鼠标和触控板仍可用。可自定义 5–300 秒倒计时，随时点击临时解锁，或按 **Ctrl + Alt + Esc** 结束清洁。
 
 **[下载 KeyboardCleaner.exe](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest/download/KeyboardCleaner.exe)**　·　[版本说明与 SHA-256 校验值](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest)　·　[反馈问题](https://github.com/hehaowen-Geek/KeyboardCleaner/issues/new/choose)
 
@@ -17,6 +17,8 @@
 </p>
 
 ## 快速开始
+
+从 [v1.1.0](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/tag/v1.1.0) 起，支持自定义时长、临时解锁和组合键退出。
 
 适用于装有 .NET Framework 4.8 或更高版本的 Windows 10 / 11。下载 `KeyboardCleaner.exe` 后双击即可运行，无需安装或管理员权限。发布的 EXE 未做代码签名。可以用 PowerShell 运行 `Get-FileHash .\KeyboardCleaner.exe -Algorithm SHA256`，将结果与对应版本发布页上的校验值进行比对。
 
@@ -30,9 +32,10 @@ powershell.exe -NoProfile -File .\build.ps1
 ## 使用方法
 
 1. 先保存重要内容，确认鼠标可用。启动时显示“键盘可用”，此时仍能正常打字。
-2. 选择 **30 秒、1 分钟（默认）或 2 分钟**。松开所有按键，用鼠标左键点击 **开始清洁**。回车和空格不会启动清洁。如果检测到键仍被按住，程序会提示松开后重试。
+2. 选择 **30 秒、1 分钟（默认）或 2 分钟**，也可以点击 **自定义** 输入 5–300 之间的整数秒数，例如 75 秒。空值、小数和越界值会禁用开始按钮，可直接点预设恢复。松开所有按键，用鼠标左键点击 **开始清洁**。回车和空格不会启动清洁。
 3. 等到窗口显示 **清洁模式已开启** 和倒计时再擦拭。窗口会临时置顶，鼠标、滚轮和触控板指针仍可操作。注意避开触控板，以免误点。
-4. 倒计时最后 10 秒会变成橙色。停止擦拭并松开所有按键，再用鼠标点击 **结束清洁，恢复键盘**。也可以关闭或最小化窗口。到时会自动恢复，按键不会延长时间。
+4. 需要临时打字时，先停止擦拭，用鼠标或触控板点击 **临时解锁**。键盘立即可用，原倒计时继续。只有点击 **继续清洁** 且松开所有按键后才会重新屏蔽。时间用完后本轮结束，程序不会自动重新屏蔽。
+5. 倒计时变橙时请停止擦拭并松开所有按键。点击 **结束清洁，恢复键盘**，或先按住 **Ctrl 和 Alt**，再按一下 **Esc** 并松开。也可以关闭或最小化窗口，或等待倒计时结束。组合键只在实际屏蔽期间生效，退出后程序窗口保留。
 
 ### 如何强制退出
 
@@ -47,7 +50,7 @@ powershell.exe -NoProfile -File .\build.ps1
 
 ## 恢复机制
 
-- 每次鼠标启动都按 [GetTickCount64](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) 设定固定截止时刻，最长 120 秒。界面、独立的键盘消息线程和按键回调都会检查截止时间。调整系统日期或时间不会延长本轮清洁。
+- 每次开始清洁都按 [GetTickCount64](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-gettickcount64) 设定固定截止时刻，最长 300 秒。临时解锁会结束本轮钩子。继续时会重新检查按键和桌面，并沿用原截止时刻。界面、独立的键盘消息线程和按键回调都会检查截止时间。调整系统日期或时间不会延长本轮清洁。
 - 后台线程按最长 50 毫秒的等待间隔处理消息。界面超过 3 秒未更新，或清洁中的消息线程停顿达到 750 毫秒，下一次检查会结束本轮。检测到输入桌面切换、系统挂起或恢复、窗口隐藏、最小化或系统结束会话也会取消。恢复响应后不会自行重启。
 - 结束时先切换为放行，再在工作线程清理钩子。安装失败、线程异常和窗口退出都有清理路径。即使进程被强制结束，钩子也不能在该进程外继续工作。程序不禁用设备、不写注册表、不增加服务、计划任务或开机启动项。不会保存或上传按键内容。
 
@@ -69,6 +72,7 @@ powershell.exe -NoProfile -File .\build.ps1 -Test
 | --- | --- |
 | [CleaningSession.cs](src/CleaningSession.cs) | 清洁状态、固定截止时间、无响应检测及异常清理 |
 | [WindowsKeyboard.cs](src/WindowsKeyboard.cs) | 键盘钩子、消息循环及输入桌面检查 |
+| [ExitShortcut.cs](src/ExitShortcut.cs) | 仅跟踪 Ctrl、Alt 和 Esc 的按下状态，防止 Esc 自动重复触发退出 |
 | [MainForm.cs](src/MainForm.cs) 和 [Artwork.cs](src/Artwork.cs) | 鼠标操作、状态提示和倒计时 |
 | [tests](tests) | 模拟键盘、计时和隐藏窗口测试 |
 

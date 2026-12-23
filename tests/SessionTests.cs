@@ -1,6 +1,7 @@
 #if SAFE_TESTS
 using System;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace KeyboardCleaner
@@ -23,7 +24,7 @@ namespace KeyboardCleaner
             internal bool Desktop = true, Held, ClockFault, CleanupFault;
             internal int Pumps;
             internal Action Installing, Pump;
-            internal Func<int, int, bool> Blocks;
+            internal KeyboardFilter Blocks;
             internal readonly CleaningSession Session;
             private int disposals;
             private bool blockedDuringDisposal;
@@ -40,7 +41,7 @@ namespace KeyboardCleaner
             }
             public bool IsInputDesktop() { return Desktop; }
             public bool HasHeldKey() { return Held; }
-            public void Install(Func<int, int, bool> callback)
+            public void Install(KeyboardFilter callback)
             {
                 Blocks = callback;
                 if (Installing != null) Installing();
@@ -150,14 +151,59 @@ namespace KeyboardCleaner
             Check(callbackReleased && fault.Pumps == 1, "callback and cleanup failure must fail open");
         }
 
+        private static void ShortcutExit()
+        {
+            var f = new Fake();
+            bool consumed = false;
+            f.Pump = delegate
+            {
+                // Exercise the native callback adapter with our own four-byte buffer.
+                IntPtr data = Marshal.AllocHGlobal(sizeof(int));
+                try
+                {
+                    var down = new IntPtr(Down);
+                    var sysDown = new IntPtr(0x104);
+                    bool skipped = !WindowsKeyboard.FilterEvent(f.Blocks, -1, down, IntPtr.Zero);
+                    Marshal.WriteInt32(data, 0xA2);
+                    bool ctrl = WindowsKeyboard.FilterEvent(f.Blocks, 0, down, data);
+                    Marshal.WriteInt32(data, 0xA5);
+                    bool alt = WindowsKeyboard.FilterEvent(f.Blocks, 0, sysDown, data);
+                    Marshal.WriteInt32(data, 0x1B);
+                    bool esc = WindowsKeyboard.FilterEvent(f.Blocks, 0, sysDown, data);
+                    consumed = skipped && ctrl && alt && esc && !f.Blocks(0, Down, 0x41);
+                }
+                finally { Marshal.FreeHGlobal(data); }
+            };
+            f.Run(Mode.Shortcut);
+            Check(consumed && f.Pumps == 1, "exit must consume Esc and immediately release the keyboard");
+
+            var expired = new Fake();
+            bool passed = false;
+            expired.Pump = delegate
+            {
+                expired.Blocks(0, Down, 0x11);
+                expired.Blocks(0, Down, 0x12);
+                expired.Now = expired.Session.Deadline;
+                passed = !expired.Blocks(0, Down, 0x1B);
+            };
+            expired.Run(Mode.Expired);
+            Check(passed, "deadline takes priority over shortcut processing");
+
+            var lost = new Fake();
+            bool released = false;
+            lost.Pump = () => released = !WindowsKeyboard.FilterEvent(lost.Blocks, 0, new IntPtr(Down), IntPtr.Zero);
+            lost.Run(Mode.Failed);
+            Check(released, "malformed keyboard event must fail open");
+        }
+
         private static void Deadlines()
         {
-            foreach (int seconds in new[] { 30, 60, 120 })
+            foreach (int seconds in new[] { 5, 17, 30, 59, 60, 120, 243, 300 })
             {
                 var duration = new CleaningSession(seconds, () => StartTime, () => new Fake());
                 Check(duration.Deadline == StartTime + seconds * 1000L, "duration " + seconds);
             }
-            foreach (int invalid in new[] { -1, 0, 59, 121, int.MaxValue })
+            foreach (int invalid in new[] { -1, 0, 4, 301, int.MaxValue })
             {
                 try
                 {
@@ -234,6 +280,8 @@ namespace KeyboardCleaner
         {
             PreflightAndErrors();
             Console.WriteLine("PASS session preflight, desktop switch and failure cleanup");
+            ShortcutExit();
+            Console.WriteLine("PASS immediate shortcut release, expired shortcut and malformed event");
             Fake canceled = CancelWhilePaused(true, null);
             CancelWhilePaused(false, canceled);
             Console.WriteLine("PASS cancellation, event filtering, immediate release and session isolation");
