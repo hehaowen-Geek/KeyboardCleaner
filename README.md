@@ -1,8 +1,15 @@
 # KeyboardCleaner · 键盘清洁助手
 
+简体中文 · [English](README.en.md)
+
+[![Windows 构建与测试](https://github.com/hehaowen-Geek/KeyboardCleaner/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/hehaowen-Geek/KeyboardCleaner/actions/workflows/windows.yml)
+[![最新版本](https://img.shields.io/github/v/release/hehaowen-Geek/KeyboardCleaner)](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest)
+[![发布附件下载量](https://img.shields.io/github/downloads/hehaowen-Geek/KeyboardCleaner/total)](https://github.com/hehaowen-Geek/KeyboardCleaner/releases)
+[![许可证](https://img.shields.io/github/license/hehaowen-Geek/KeyboardCleaner)](LICENSE)
+
 擦拭笔记本键盘时，临时屏蔽普通按键。鼠标和触控板仍可用，随时可以点按钮恢复输入，最长 2 分钟自动恢复。
 
-**[下载 KeyboardCleaner.exe](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest/download/KeyboardCleaner.exe)**　·　[版本说明与 SHA-256 校验值](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest)　·　[MIT 许可证](LICENSE)
+**[下载 KeyboardCleaner.exe](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest/download/KeyboardCleaner.exe)**　·　[版本说明与 SHA-256 校验值](https://github.com/hehaowen-Geek/KeyboardCleaner/releases/latest)　·　[反馈问题](https://github.com/hehaowen-Geek/KeyboardCleaner/issues/new/choose)
 
 <p align="center">
   <img src="docs/ready.png" alt="键盘可用，可选择 30 秒、1 分钟或 2 分钟" width="48%">
@@ -65,4 +72,10 @@ powershell.exe -NoProfile -File .\build.ps1 -Test
 | [MainForm.cs](src/MainForm.cs) 和 [Artwork.cs](src/Artwork.cs) | 鼠标操作、状态提示和倒计时 |
 | [tests](tests) | 模拟键盘、计时和隐藏窗口测试 |
 
-欢迎提交问题和改进建议。报告问题时，请注明 Windows 版本、清洁时长、复现步骤以及鼠标能否退出。请勿附带真实输入内容或包含个人信息的截图。
+## 反馈与贡献
+
+可以[报告问题](https://github.com/hehaowen-Geek/KeyboardCleaner/issues/new?template=bug_report.yml)或[提出功能建议](https://github.com/hehaowen-Geek/KeyboardCleaner/issues/new?template=feature_request.yml)。请勿附带真实输入内容或包含个人信息的截图。
+
+每次推送分支或提交拉取请求后，[GitHub Actions](https://github.com/hehaowen-Geek/KeyboardCleaner/actions/workflows/windows.yml) 会在 Windows 上构建和测试，再核对下载包中的文件及 SHA-256。新建正式版本标签时会自动发布 EXE 和校验文件。详见[维护与发布说明](docs/RELEASING.md)。
+
+项目采用 [MIT 许可证](LICENSE)。

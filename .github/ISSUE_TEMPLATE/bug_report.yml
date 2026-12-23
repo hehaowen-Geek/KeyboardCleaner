@@ -1,0 +1,49 @@
+name: 报告问题
+description: 反馈启动失败、按键误触、无法恢复输入或界面异常。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **如果键盘还没有恢复，请先停止擦拭。** 用鼠标关闭清洁助手。若窗口无响应，可在任务管理器中结束 `KeyboardCleaner.exe`。
+
+        只需描述已经发生的情况，无需重新开启清洁模式。反馈会公开显示，请勿提交真实输入内容、账号、设备序列号或含个人信息的截图。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 遇到了什么问题？
+      description: 请说明当时的操作、预期结果和实际情况。若出现错误提示，可附上错误码。
+      placeholder: 例如，松开所有按键后点击“开始清洁”，窗口仍提示有按键被按住。
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      placeholder: 例如 Windows 11 24H2
+  - type: input
+    id: version
+    attributes:
+      label: KeyboardCleaner 版本
+      placeholder: 例如 v1.0.0 或自行编译的提交编号
+  - type: dropdown
+    id: duration
+    attributes:
+      label: 选择的清洁时长
+      options:
+        - 30 秒
+        - 1 分钟
+        - 2 分钟
+        - 未进入清洁模式或不确定
+  - type: dropdown
+    id: recovery
+    attributes:
+      label: 键盘输入是如何恢复的？
+      options:
+        - 点击“结束清洁，恢复键盘”后恢复
+        - 倒计时结束后自动恢复
+        - 倒计时结束前自行恢复
+        - 最小化或关闭窗口后恢复
+        - 通过任务管理器结束进程后恢复
+        - 仍未恢复
+        - 其他情况或不适用

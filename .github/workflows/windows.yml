@@ -1,0 +1,86 @@
+name: Windows
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and run safe tests
+    if: github.event.deleted != true
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compile the app and run the isolated test executable
+        shell: powershell
+        run: |
+          $options = @{ Test = $true }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $options.ReleaseTag = $env:GITHUB_REF_NAME
+          }
+          .\build.ps1 @options
+
+      - name: Save only the portable EXE and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KeyboardCleaner-windows
+          path: |
+            bin/KeyboardCleaner.exe
+            bin/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify the downloadable files
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: KeyboardCleaner-windows
+      - name: Check package contents and SHA-256
+        shell: bash
+        run: |
+          test "$(ls -A)" = $'KeyboardCleaner.exe\nSHA256SUMS.txt'
+          hash="$(sha256sum --binary KeyboardCleaner.exe | cut -d ' ' -f1)"
+          test "$(cat SHA256SUMS.txt)" = "$hash  KeyboardCleaner.exe"
+
+  release:
+    name: Publish a new tagged release
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: KeyboardCleaner-windows
+      - name: Publish the tested EXE without replacing existing releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          hash="$(sha256sum --binary KeyboardCleaner.exe | cut -d ' ' -f1)"
+          test "$(cat SHA256SUMS.txt)" = "$hash  KeyboardCleaner.exe"
+          gh release create "$tag" KeyboardCleaner.exe SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "KeyboardCleaner $tag · 键盘清洁助手" \
+            --notes "下载 KeyboardCleaner.exe，双击即可运行。适用于 Windows 10 / 11，需 .NET Framework 4.8。程序未签名。自动测试使用模拟键盘。请避开电源键、Fn 组合键及 Ctrl + Alt + Del。
+
+          SHA-256: \`$hash\`"

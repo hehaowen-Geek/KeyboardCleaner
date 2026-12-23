@@ -1,0 +1,22 @@
+name: 提出功能建议
+description: 分享使用场景和希望改进的地方。
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出建议。反馈会公开显示，请勿提交真实输入内容或含个人信息的截图。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你希望解决什么问题？
+      description: 请描述使用场景和现在遇到的不便。
+      placeholder: 例如，擦拭时看不到屏幕，容易错过倒计时结束的提示。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望工具如何改进？
+      description: 可以写下预期的操作方式、效果或其他可行方案。
+      placeholder: 例如，增加可选的声音提醒，在键盘恢复输入前几秒响一次。

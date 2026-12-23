@@ -5,7 +5,6 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("键盘清洁助手")]
 [assembly: AssemblyProduct("KeyboardCleaner")]
-[assembly: AssemblyVersion("1.0.0.0")]
 
 namespace KeyboardCleaner
 {

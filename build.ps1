@@ -1,4 +1,7 @@
-param([switch]$Test)
+param(
+    [switch]$Test,
+    [string]$ReleaseTag
+)
 
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -17,9 +20,30 @@ $sources = @(Get-ChildItem -LiteralPath $src -Filter '*.cs' -File | Sort-Object 
 if (!$sources.Count) { throw 'No application sources found.' }
 [void][System.IO.Directory]::CreateDirectory($bin)
 
+# Use the same version for the Windows manifest, assembly and file properties.
+# Keep generated files out of src so that a tagged build leaves the tree clean.
+$manifest = [xml](Get-Content -LiteralPath (Join-Path $src 'app.manifest') -Raw -Encoding UTF8)
+$version = $manifest.assembly.assemblyIdentity.version
+if ($PSBoundParameters.ContainsKey('ReleaseTag')) {
+    if ($ReleaseTag -cnotmatch '\Av(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z') {
+        throw 'Expected a release tag like v1.2.3.'
+    }
+    $parts = $ReleaseTag.Substring(1).Split('.')
+    foreach ($part in $parts) {
+        if ([int]$part -gt 65534) { throw 'Version components cannot exceed 65534.' }
+    }
+    $version = $ReleaseTag.Substring(1) + '.0'
+}
+$manifest.assembly.assemblyIdentity.version = $version
+$manifestPath = Join-Path $bin 'app.manifest'
+$manifest.Save($manifestPath)
+$versionFile = Join-Path $bin 'Version.g.cs'
+[IO.File]::WriteAllText($versionFile, ('[assembly: System.Reflection.AssemblyVersion("{0}")]' -f $version))
+$sources += $versionFile
+
 $options = @(
     '/nologo', '/noconfig', '/nostdlib', '/langversion:5', '/codepage:65001'
-    '/platform:anycpu', '/optimize+', "/win32manifest:$src\app.manifest"
+    '/platform:anycpu', '/optimize+', "/win32manifest:$manifestPath"
     "/resource:$PSScriptRoot\LICENSE,KeyboardCleaner.LICENSE"
     "/reference:$framework\mscorlib.dll", "/reference:$framework\System.dll"
     "/reference:$framework\System.Core.dll", "/reference:$framework\System.Drawing.dll"
@@ -31,6 +55,9 @@ $app = Join-Path $bin 'KeyboardCleaner.exe'
 & $compiler @options /target:winexe "/out:$app" @sources
 if ($LASTEXITCODE -ne 0) { throw "Application compilation failed ($LASTEXITCODE)." }
 Write-Host "Built $app"
+if ((Get-Item -LiteralPath $app).VersionInfo.FileVersion -ne $version) {
+    throw 'Compiled EXE version does not match the requested version.'
+}
 
 if ($Test) {
     $tests = Join-Path $PSScriptRoot 'tests'
@@ -42,3 +69,7 @@ if ($Test) {
     & $runner
     if ($LASTEXITCODE -ne 0) { throw "Safe tests failed ($LASTEXITCODE)." }
 }
+
+$hash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $bin 'SHA256SUMS.txt'), "$hash  KeyboardCleaner.exe`n", [Text.Encoding]::ASCII)
+Write-Host "KeyboardCleaner $version SHA-256 $hash"
